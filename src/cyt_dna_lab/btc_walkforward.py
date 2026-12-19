@@ -84,7 +84,7 @@ def build_walkforward_rows(frame: pd.DataFrame, interval: str, horizons: tuple[i
     rows: list[dict[str, object]] = []
     # 90 prior candles warm up the lagged price threshold, then 3 x 20
     # contiguous symbols are required for two historical windows + latest.
-    first = 90 + 3 * 20 - 1
+    first = 91 + 3 * 20 - 1
     last = len(encoded) - max_horizon
     for index in range(first, last):
         close_now = float(encoded.iloc[index]["close"])
@@ -116,8 +116,10 @@ def build_walkforward_rows(frame: pd.DataFrame, interval: str, horizons: tuple[i
             for key, value in values.items():
                 row[f"{channel}_{key}"] = value
         for horizon in horizons:
+            future_path = pd.to_numeric(encoded.iloc[index + 1:index + horizon + 1]["close"], errors="coerce")
             future_close = float(encoded.iloc[index + horizon]["close"])
-            row[f"forward_return_{horizon}"] = future_close / close_now - 1.0 if np.isfinite(future_close) and future_close > 0 else np.nan
+            path_is_complete = len(future_path) == horizon and bool(np.isfinite(future_path).all())
+            row[f"forward_return_{horizon}"] = future_close / close_now - 1.0 if path_is_complete and future_close > 0 else np.nan
         rows.append(row)
     return pd.DataFrame(rows)
 
