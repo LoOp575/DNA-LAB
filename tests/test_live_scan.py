@@ -49,7 +49,9 @@ def test_incomplete_latest_window_is_not_reported_as_ready():
 def test_ngram_distribution_does_not_create_pairs_across_missing_candles():
     result = _ngram_distribution_with_gaps(["A", "C", "", "G", "T"], n=2)
     assert len(result) == 16
-    assert len(set(result.values())) == 1
+    assert result["AC"] > result["AG"]
+    assert result["GT"] > result["AG"]
+    assert result["CG"] == result["AG"]
 
 
 def test_missing_close_is_not_forward_filled_into_a_fake_return():
