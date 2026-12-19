@@ -106,7 +106,7 @@ cyt-dna-scan --interval 4h --limit 300 --verbose
 For one symbol only:
 
 ~~~bash
-cyt-dna-scan --interval 1d --limit 180 --symbols BTCUSDT
+cyt-dna-scan --interval 1d --limit 300 --symbols BTCUSDT
 ~~~
 
 The scanner writes a timestamped CSV and JSON error report under datasets/live/. Each symbol and timeframe is analyzed independently. For each of Price DNA, Volume DNA, and Pressure DNA, the engine builds four-category unigram distributions (A/C/G/T) from equal-length, non-overlapping historical windows. It excludes the newest window from centroid construction, computes one JSC with the CCCP iteration, then measures the newest window against that centroid using JSD. Each channel returns its centroid, latest distribution, JSD in nats, historical-window count, convergence flag, and iteration count. A minimum of two historical windows plus one latest window is required; otherwise the channel reports insufficient_history. The existing bigram distributions remain descriptive metrics and are not silently mixed into the four-category JSC calculation. Symbols with failed requests are recorded in the error report. Generated datasets are git-ignored.
