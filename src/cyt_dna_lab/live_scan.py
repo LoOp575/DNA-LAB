@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+from collections.abc import Iterable
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -30,10 +31,44 @@ def _distribution_from_window(sequence: str) -> dict[str, float]:
     return {symbol: float(raw[symbol]) for symbol in ALPHABET}
 
 
+def _semantic_shift(
+    channel: str, centroid: dict[str, float], latest: dict[str, float]
+) -> dict[str, object]:
+    """Describe category-balance movement without turning it into a trade signal."""
+    center_positive = centroid["G"] + centroid["T"]
+    latest_positive = latest["G"] + latest["T"]
+    center_negative = centroid["A"] + centroid["C"]
+    latest_negative = latest["A"] + latest["C"]
+    if channel == "pressure_dna":
+        label = "Porsi kategori taker-buy (G+T)"
+    elif channel in {"volume_dna", "price_dna"}:
+        label = "Porsi candle naik (G+T)"
+    else:
+        label = "Porsi kategori positif (G+T)"
+    result: dict[str, object] = {
+        "label": label,
+        "latest_positive_share": latest_positive,
+        "latest_negative_share": latest_negative,
+        "latest_net_balance": latest_positive - latest_negative,
+        "center_positive_share": center_positive,
+        "center_negative_share": center_negative,
+        "center_net_balance": center_positive - center_negative,
+        "net_balance_delta": (latest_positive - latest_negative) - (center_positive - center_negative),
+    }
+    if channel == "volume_dna":
+        latest_high = latest["C"] + latest["T"]
+        center_high = centroid["C"] + centroid["T"]
+        result["latest_high_volume_share"] = latest_high
+        result["center_high_volume_share"] = center_high
+        result["high_volume_share_delta"] = latest_high - center_high
+    return result
+
+
 def analyze_channel_centroid(
-    sequence: str,
+    sequence: str | Iterable[str],
     window_size: int = DEFAULT_DISTRIBUTION_WINDOW,
     min_history_windows: int = MIN_HISTORY_WINDOWS,
+    channel: str = "generic",
 ) -> dict[str, object]:
     """Build a per-channel historical JSC and compare the latest window to it.
 
@@ -46,37 +81,63 @@ def analyze_channel_centroid(
     if min_history_windows < 1:
         raise ValueError("min_history_windows must be positive")
 
-    seq = clean_sequence(sequence)
+    # Preserve positional gaps. Removing invalid symbols would silently join
+    # observations from opposite sides of a missing candle into one fake window.
+    raw = list(sequence) if not isinstance(sequence, str) else list(sequence)
+    raw = [str(symbol).upper() if str(symbol).upper() in ALPHABET else "" for symbol in raw]
     required = (min_history_windows + 1) * window_size
-    if len(seq) < required:
+    if len(raw) < required:
         return {
             "status": "insufficient_history",
-            "observations": len(seq),
+            "observations": len(raw),
+            "valid_observations": sum(bool(x) for x in raw),
             "window_size": window_size,
             "history_windows": 0,
             "centroid": None,
             "latest_distribution": None,
+            "semantic_shift": None,
             "jsd_to_centroid_nats": None,
             "converged": False,
             "iterations": 0,
             "objective_jsd_nats": None,
         }
 
-    latest_sequence = seq[-window_size:]
-    historical_sequence = seq[:-window_size]
-    complete_history = len(historical_sequence) // window_size
-    historical_windows = [
-        historical_sequence[i * window_size : (i + 1) * window_size]
-        for i in range(complete_history)
-    ]
+    latest_window = raw[-window_size:]
+    if len(latest_window) != window_size or any(not symbol for symbol in latest_window):
+        return {
+            "status": "incomplete_latest_window",
+            "observations": len(raw),
+            "valid_observations": sum(bool(x) for x in raw),
+            "window_size": window_size,
+            "history_windows": 0,
+            "centroid": None,
+            "latest_distribution": None,
+            "semantic_shift": None,
+            "jsd_to_centroid_nats": None,
+            "converged": False,
+            "iterations": 0,
+            "objective_jsd_nats": None,
+        }
+
+    # Anchor windows backwards from the latest window. Invalid historical
+    # windows are skipped, never compacted across missing observations.
+    cursor = len(raw) - window_size
+    historical_windows: list[str] = []
+    while cursor >= window_size:
+        candidate = raw[cursor - window_size:cursor]
+        if len(candidate) == window_size and all(candidate):
+            historical_windows.append("".join(candidate))
+        cursor -= window_size
     if len(historical_windows) < min_history_windows:
         return {
             "status": "insufficient_history",
-            "observations": len(seq),
+            "observations": len(raw),
+            "valid_observations": sum(bool(x) for x in raw),
             "window_size": window_size,
             "history_windows": len(historical_windows),
             "centroid": None,
             "latest_distribution": None,
+            "semantic_shift": None,
             "jsd_to_centroid_nats": None,
             "converged": False,
             "iterations": 0,
@@ -86,7 +147,7 @@ def analyze_channel_centroid(
     historical_distributions = [
         _distribution_from_window(window) for window in historical_windows
     ]
-    latest_distribution = _distribution_from_window(latest_sequence)
+    latest_distribution = _distribution_from_window("".join(latest_window))
     categories = list(ALPHABET)
     centroid, info = jensen_shannon_centroid(
         [[dist[key] for key in categories] for dist in historical_distributions],
@@ -100,11 +161,13 @@ def analyze_channel_centroid(
 
     return {
         "status": "ready" if info["converged"] else "not_converged",
-        "observations": len(seq),
+        "observations": len(raw),
+        "valid_observations": sum(bool(x) for x in raw),
         "window_size": window_size,
         "history_windows": len(historical_distributions),
         "centroid": centroid_distribution,
         "latest_distribution": latest_distribution,
+        "semantic_shift": _semantic_shift(channel, centroid_distribution, latest_distribution),
         "jsd_to_centroid_nats": float(jsd),
         **info,
     }
@@ -138,22 +201,23 @@ def analyze_symbol(
 
     channel_statuses = []
     for channel in ("price_dna", "volume_dna", "pressure_dna"):
-        seq = clean_sequence(encoded[channel].tolist())
+        raw_sequence = encoded[channel].tolist()
+        seq = clean_sequence(raw_sequence)
         dist = ngram_distribution(seq, n=ngram_n)
         record[f"{channel}_sequence"] = seq
         record[f"{channel}_entropy"] = _entropy(dist)
         record[f"{channel}_distribution"] = dist
-        record[f"{channel}_observations"] = len(seq)
+        record[f"{channel}_observations"] = len(raw_sequence)
 
         # JSC uses four unigram probabilities; bigram output remains a separate
         # descriptive statistic and is not silently mixed into the JSC simplex.
-        analysis = analyze_channel_centroid(seq, window_size=distribution_window)
+        analysis = analyze_channel_centroid(raw_sequence, window_size=distribution_window, channel=channel)
         record[f"{channel}_jsc"] = analysis
         channel_statuses.append(analysis["status"])
 
     record["jsc_status"] = (
         "ready" if all(status == "ready" for status in channel_statuses)
-        else "warming_up" if "insufficient_history" in channel_statuses
+        else "warming_up" if any(status in {"insufficient_history", "incomplete_latest_window"} for status in channel_statuses)
         else "not_converged"
     )
     record["data_status"] = (
