@@ -4,7 +4,7 @@
 
 CYT DNA-LAB is a separate research repository. Its scanner reads actual Binance USD-M Futures market data. CoinGlass API v4 is an optional derivatives-data source when the account's API plan permits the requested endpoint. The application does not generate synthetic candles, prices, volumes, or market observations.
 
-> **Research status:** data collection and deterministic encoding are implemented. Bullish/Sideways/Bearish prediction probabilities are not yet available. A nearest-centroid label must not be presented as a calibrated probability.
+> **Research status:** live data collection, deterministic DNA encoding, per-symbol/per-timeframe JSC centroids, and latest-window JSD comparison are implemented on the research branch. Directional prediction probabilities are not produced by JSC/JSD and are not claimed by this scanner.
 
 ## Data sources
 
@@ -91,10 +91,10 @@ pip install -e ".[dev]"
 cp .env.example .env
 ~~~
 
-Scan all active Binance USDT perpetual pairs using the latest 120 **closed** daily candles:
+Scan all active Binance USDT perpetual pairs using the latest 300 **closed** daily candles (default):
 
 ~~~bash
-cyt-dna-scan --interval 1d --limit 120 --verbose
+cyt-dna-scan --interval 1d --limit 300 --verbose
 ~~~
 
 For four-hour data:
@@ -109,7 +109,7 @@ For one symbol only:
 cyt-dna-scan --interval 1d --limit 180 --symbols BTCUSDT
 ~~~
 
-The scanner writes a timestamped CSV and JSON error report under datasets/live/. The CSV contains the latest closed candle, latest DNA symbols, encoded sequences, n-gram distributions, entropy, observation counts, and a data-readiness status. Symbols with failed requests are recorded in the error report. Generated datasets are git-ignored.
+The scanner writes a timestamped CSV and JSON error report under datasets/live/. Each symbol and timeframe is analyzed independently. For each of Price DNA, Volume DNA, and Pressure DNA, the engine builds four-category unigram distributions (A/C/G/T) from equal-length, non-overlapping historical windows. It excludes the newest window from centroid construction, computes one JSC with the CCCP iteration, then measures the newest window against that centroid using JSD. Each channel returns its centroid, latest distribution, JSD in nats, historical-window count, convergence flag, and iteration count. A minimum of two historical windows plus one latest window is required; otherwise the channel reports insufficient_history. The existing bigram distributions remain descriptive metrics and are not silently mixed into the four-category JSC calculation. Symbols with failed requests are recorded in the error report. Generated datasets are git-ignored.
 
 ## Configure CoinGlass
 
@@ -143,14 +143,16 @@ KL(P||Q) = sum_i P_i * ln(P_i / Q_i)
 
 Natural logarithms are used, so JSD is in nats and bounded by ln(2). Lower JSD means distributions are closer; it is not a probability.
 
-The implemented Jensen-Shannon centroid minimizes weighted sum of JSD values on the probability simplex:
+The implemented Jensen-Shannon centroid minimizes weighted sum of JSD values on the probability simplex using the CCCP fixed-point iteration (natural-log coordinates):
 
 ~~~text
 C* = argmin_C sum_k w_k * JSD(P_k, C)
 subject to C_i >= 0 and sum_i C_i = 1
 ~~~
 
-This objective is not the same as minimizing the sum of square-root JSD distances.
+The CCCP update uses the gradient of the negative entropy generator in natural coordinates and its inverse-gradient softmax. Inputs are normalized; zero categories are moved to machine epsilon because the CCCP gradient requires an interior point of the simplex. The scanner currently uses additive-smoothed A/C/G/T unigram distributions, so all four categories are positive.
+
+For each symbol, interval, and DNA channel, the newest fixed-length window is excluded from the historical centroid. The centroid is computed from the preceding equal-length windows, and the newest window is compared with it using JSD. This gives a per-coin distribution center and a measure of how different the latest distribution is from that center. **Neither the centroid nor JSD is an entry signal, a direction label, or a calibrated probability of an increase/decrease.**
 
 ## Research roadmap
 
@@ -160,12 +162,12 @@ This objective is not the same as minimizing the sum of square-root JSD distance
 - [x] Price, Volume, and Pressure DNA encoding.
 - [x] Lagged rolling threshold to reduce look-ahead leakage.
 - [x] CoinGlass v4 client for optional derivatives history.
-- [x] JSD and constrained JSC mathematical functions.
+- [x] JSD and CCCP-based JSC mathematical functions.\n- [x] Per-symbol/per-timeframe, per-channel four-category JSC centroids.\n- [x] Latest-window JSD comparison against each historical centroid.
 - [x] Initial unit tests.
-- [ ] Execute pytest and fix all failures.
+- [ ] Execute pytest in the deployment/build environment and fix all failures.
 - [ ] Run live API collection and inspect coverage / rate-limit behavior.
 - [ ] Persist normalized CoinGlass datasets and align timestamps.
-- [ ] Build historical class references using strictly past training windows.
+- [ ] Validate centroid stability and window-size sensitivity on real historical market data.
 - [ ] Three-day forward-label research and walk-forward backtesting.
 - [ ] Calibrate probabilities and report Brier Score, Log Loss, and calibration.
 - [ ] Build the CYT-style scanner UI only after engine outputs are validated.
