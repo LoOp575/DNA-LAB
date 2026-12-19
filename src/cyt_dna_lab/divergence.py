@@ -1,9 +1,8 @@
-"""Jensen-Shannon divergence and JSD-minimizing centroid."""
+"""Jensen-Shannon divergence and CCCP Jensen-Shannon centroid."""
 
 from collections.abc import Sequence
 
 import numpy as np
-from scipy.optimize import minimize
 
 
 def _probability_vector(values: Sequence[float] | np.ndarray) -> np.ndarray:
@@ -18,8 +17,14 @@ def _probability_vector(values: Sequence[float] | np.ndarray) -> np.ndarray:
     return vector / total
 
 
+def _strictly_positive(vector: np.ndarray) -> np.ndarray:
+    """Keep CCCP iterates inside the open simplex required by its gradients."""
+    positive = np.maximum(vector, np.finfo(float).eps)
+    return positive / positive.sum()
+
+
 def kl_divergence(p: Sequence[float], q: Sequence[float]) -> float:
-    """KL(P||Q), using natural logarithms and the 0*log(0/q)=0 convention."""
+    """KL(P||Q), using natural logarithms and 0*log(0/q)=0."""
     p_vec, q_vec = _probability_vector(p), _probability_vector(q)
     if p_vec.shape != q_vec.shape:
         raise ValueError("P and Q must have the same number of categories")
@@ -43,17 +48,39 @@ def jensen_shannon_distance(p: Sequence[float], q: Sequence[float]) -> float:
     return float(np.sqrt(jensen_shannon_divergence(p, q)))
 
 
+def _weighted_js_objective(matrix: np.ndarray, weights: np.ndarray, candidate: np.ndarray) -> float:
+    return float(
+        sum(
+            weight * jensen_shannon_divergence(row, candidate)
+            for row, weight in zip(matrix, weights, strict=True)
+        )
+    )
+
+
 def jensen_shannon_centroid(
     distributions: Sequence[Sequence[float]],
     weights: Sequence[float] | None = None,
     tolerance: float = 1e-10,
-) -> np.ndarray:
-    """Find C minimizing weighted sum_k w_k * JSD(P_k, C) on the simplex."""
-    if not distributions:
+    max_iterations: int = 10000,
+    return_info: bool = False,
+) -> np.ndarray | tuple[np.ndarray, dict[str, float | int | bool]]:
+    """Compute the JSD-minimizing centroid with the CCCP fixed-point iteration.
+
+    The CCCP gradient is defined on the open probability simplex. Zero-valued
+    input categories are therefore moved to machine epsilon and renormalized.
+    With return_info=True, return (centroid, convergence metadata).
+    """
+    if len(distributions) == 0:
         raise ValueError("At least one distribution is required")
-    matrix = np.vstack([_probability_vector(row) for row in distributions])
+    if tolerance <= 0 or not np.isfinite(tolerance):
+        raise ValueError("tolerance must be finite and positive")
+    if max_iterations < 1:
+        raise ValueError("max_iterations must be at least 1")
+
+    matrix = np.vstack([_strictly_positive(_probability_vector(row)) for row in distributions])
     if matrix.shape[1] < 2:
         raise ValueError("Each distribution must have at least two categories")
+
     if weights is None:
         weight_vec = np.full(matrix.shape[0], 1.0 / matrix.shape[0])
     else:
@@ -66,28 +93,37 @@ def jensen_shannon_centroid(
             raise ValueError("weights must have positive mass")
         weight_vec = weight_vec / weight_vec.sum()
 
-    initial = np.average(matrix, axis=0, weights=weight_vec)
-    eps = np.finfo(float).tiny
+    # Natural coordinates omit the final probability, which is the reference class.
+    centroid = _strictly_positive(np.average(matrix, axis=0, weights=weight_vec))
+    converged = False
 
-    def objective(candidate: np.ndarray) -> float:
-        candidate = np.clip(candidate, eps, 1.0)
-        candidate /= candidate.sum()
-        return float(
-            sum(
-                weight * jensen_shannon_divergence(row, candidate)
-                for row, weight in zip(matrix, weight_vec, strict=True)
-            )
+    for iteration in range(1, max_iterations + 1):
+        last = matrix[:, -1]
+        current_last = centroid[-1]
+        # grad F((p_i + c)/2)_j = log((p_ij+c_j)/(p_id+c_d)).
+        gradient_terms = np.log(
+            (matrix[:, :-1] + centroid[:-1]) /
+            (last[:, None] + current_last)
         )
+        mean_gradient = np.sum(weight_vec[:, None] * gradient_terms, axis=0)
 
-    result = minimize(
-        objective,
-        initial,
-        method="SLSQP",
-        bounds=[(eps, 1.0)] * matrix.shape[1],
-        constraints=[{"type": "eq", "fun": lambda x: np.sum(x) - 1.0}],
-        options={"ftol": tolerance, "maxiter": 1000},
-    )
-    if not result.success:
-        raise RuntimeError(f"JSC optimization failed: {result.message}")
-    centroid = np.clip(result.x, 0.0, 1.0)
-    return centroid / centroid.sum()
+        # Inverse gradient is a softmax with the final category as baseline.
+        logits = np.append(mean_gradient, 0.0)
+        logits -= np.max(logits)
+        updated = np.exp(logits)
+        updated /= updated.sum()
+
+        delta = float(np.max(np.abs(updated - centroid)))
+        centroid = updated
+        if delta <= tolerance:
+            converged = True
+            break
+
+    objective = _weighted_js_objective(matrix, weight_vec, centroid)
+    info: dict[str, float | int | bool] = {
+        "converged": converged,
+        "iterations": iteration,
+        "max_abs_delta": delta,
+        "objective_jsd_nats": objective,
+    }
+    return (centroid, info) if return_info else centroid

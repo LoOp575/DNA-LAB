@@ -16,7 +16,7 @@ class handler(BaseHTTPRequestHandler):
     def do_GET(self):
         query = parse_qs(urlparse(self.path).query)
         interval = query.get("interval", ["1d"])[0]
-        limit = min(max(int(query.get("limit", ["120"])[0]), 30), 500)
+        limit = min(max(int(query.get("limit", ["300"])[0]), 30), 500)
         symbol = query.get("symbol", [None])[0]
         client = BinanceFuturesClient()
         try:
