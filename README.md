@@ -183,10 +183,10 @@ Perintah CLI dan cakupannya akan berkembang seiring tahap implementasi. Pengguna
 ## Rencana penelitian
 
 - [x] Definisi ruang lingkup dan arsitektur awal.
-- [ ] Collector Binance USD-M dan validasi respons.
-- [ ] Adapter CoinGlass v4 dengan pemeriksaan business code.
-- [ ] DNA encoding deterministik dan unit tests.
-- [ ] JSD dan optimisasi JSC dengan constraint simplex.
+- [x] Collector Binance USD-M dan validasi respons.
+- [x] Adapter CoinGlass v4 dengan pemeriksaan business code.
+- [x] DNA encoding deterministik dan unit tests.
+- [x] JSD dan optimisasi JSC dengan constraint simplex.
 - [ ] Label forward 3 hari tanpa leakage.
 - [ ] Penyimpanan dataset mentah dan metadata eksperimen.
 - [ ] Walk-forward backtest, calibration, Brier Score, Log Loss.
