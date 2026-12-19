@@ -17,6 +17,7 @@ dev = ["pytest>=8.0", "ruff>=0.5"]
 [project.scripts]
 cyt-dna = "cyt_dna_lab.cli:main"
 cyt-dna-scan = "cyt_dna_lab.live_scan:main"
+cyt-dna-btc-backtest = "cyt_dna_lab.btc_walkforward:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
