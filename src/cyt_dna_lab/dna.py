@@ -137,7 +137,7 @@ def encode_frame(
     close = pd.to_numeric(out["close"], errors="coerce")
     volume = pd.to_numeric(out["volume"], errors="coerce")
     taker_buy = pd.to_numeric(out["taker_buy_base_volume"], errors="coerce")
-    returns = close.pct_change()
+    returns = close.pct_change(fill_method=None)
     abs_returns = returns.abs()
     threshold = (
         abs_returns.shift(1)
