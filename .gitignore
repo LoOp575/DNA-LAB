@@ -12,6 +12,7 @@ build/
 *.egg-info/
 datasets/raw/
 datasets/processed/
+datasets/live/
 *.parquet
 *.csv
 .DS_Store
