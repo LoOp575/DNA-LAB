@@ -120,6 +120,16 @@ cyt-dna-scan --interval 1d --limit 300 --symbols BTCUSDT
 
 The scanner writes a timestamped CSV and JSON error report under datasets/live/. Each symbol and timeframe is analyzed independently. For each of Price DNA, Volume DNA, and Pressure DNA, the engine builds four-category unigram distributions (A/C/G/T) from equal-length, non-overlapping historical windows. It excludes the newest window from centroid construction, computes one JSC with the CCCP iteration, then measures the newest window against that centroid using JSD. Each channel returns its centroid, latest distribution, JSD in nats, historical-window count, convergence flag, and iteration count. Each window contains 20 DNA symbols by default. A minimum of two historical windows plus one latest window is required; otherwise the channel reports insufficient_history. The existing bigram distributions remain descriptive metrics and are not silently mixed into the four-category JSC calculation. Symbols with failed requests are recorded in the error report. Generated datasets are git-ignored.
 
+## BTCUSDT JSC forward-return research
+
+A chronological research runner fetches **real closed BTCUSDT USD-M Futures candles** from Binance, inserts explicit missing-candle rows, calculates DNA/JSC features using only information available at each candle close, and labels subsequent returns at 1, 3, 6, and 12 candles. The default run uses 1h candles and up to 1,500 observations.
+
+~~~bash
+cyt-dna-btc-backtest --interval 1h --limit 1500 --horizons 1 3 6 12
+~~~
+
+The runner writes a feature/label CSV and a JSON report under `datasets/backtests/`. It uses a chronological 70/30 split and reports holdout Spearman correlation, p-value, feature-sign agreement, mean/median forward return, and a simple training-majority direction baseline. It does **not** fit a trading model, optimize thresholds, or output BUY/SHORT probabilities. Forward horizons overlap, so adjacent labels are dependent; p-values must be treated cautiously. Results must be checked across intervals and out-of-time periods before any predictive claim.
+
 ## Configure CoinGlass
 
 Put the API key only in the server-side .env file:
@@ -192,7 +202,7 @@ For each symbol, interval, and DNA channel, the newest fixed-length window is ex
 - [ ] Run live API collection and inspect coverage / rate-limit behavior.
 - [ ] Persist normalized CoinGlass datasets and align timestamps.
 - [ ] Validate centroid stability and window-size sensitivity on real historical market data.
-- [ ] Three-day forward-label research and walk-forward backtesting.
+- [x] BTCUSDT forward-return research runner with chronological holdout (results still need to be run and reviewed).
 - [ ] Calibrate probabilities and report Brier Score, Log Loss, and calibration.
 - [ ] Build the CYT-style scanner UI only after engine outputs are validated.
 
