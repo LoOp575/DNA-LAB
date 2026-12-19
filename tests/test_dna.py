@@ -20,7 +20,7 @@ def test_volume_encoding_uses_direction_and_relative_volume():
 
 
 def test_pressure_encoding():
-    assert encode_pressure([2, 4, 6, 8], [10, 10, 10, 10]) == ["A", "C", "G", "T"]
+    assert encode_pressure([2, 4.6, 5.4, 8], [10, 10, 10, 10]) == ["A", "C", "G", "T"]
 
 
 def test_ngram_distribution_is_normalized_and_complete():
