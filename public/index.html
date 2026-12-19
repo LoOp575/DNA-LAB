@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CYT DNA-LAB | Live Market Scanner</title>
+<style>
+:root{color-scheme:dark;--bg:#080d17;--panel:#101a2a;--line:#24334a;--muted:#8fa1b8;--text:#edf4ff;--cyan:#54d6d0;--green:#43d39e;--red:#ff7185;--gold:#f4c76b}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 20% 0%,#15253a 0%,var(--bg) 52%);color:var(--text);font:14px Inter,ui-sans-serif,system-ui,Arial}
+main{max-width:1200px;margin:auto;padding:24px}.top{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}.brand{font-size:20px;font-weight:800;letter-spacing:.08em}.sub{color:var(--muted);margin-top:5px}.live{color:var(--green);font-weight:700}.controls,.stats,.panel{background:linear-gradient(145deg,#121e30,#0d1624);border:1px solid var(--line);border-radius:14px;padding:16px}.controls{display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin:22px 0}.field{display:grid;gap:6px;color:var(--muted)}select,input,button{background:#0a1320;color:var(--text);border:1px solid var(--line);padding:10px 12px;border-radius:8px}button{background:#126d72;border:0;font-weight:700;cursor:pointer}button:disabled{opacity:.5}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}.stat small{display:block;color:var(--muted)}.stat strong{font-size:22px;display:block;margin-top:7px}.panel{overflow:hidden}.panel-head{display:flex;justify-content:space-between;gap:10px;align-items:center;margin-bottom:10px}table{width:100%;border-collapse:collapse;min-width:700px}th,td{text-align:left;padding:12px 10px;border-bottom:1px solid #1e2b3d}th{font-size:11px;text-transform:uppercase;color:var(--muted);letter-spacing:.08em}.mono{font-variant-numeric:tabular-nums;font-family:ui-monospace,monospace}.tag{padding:4px 7px;border-radius:6px;background:#1a3041;color:var(--cyan);font-size:11px}.muted{color:var(--muted)}.scroll{overflow:auto}.status{margin:12px 0;color:var(--muted);min-height:20px}.foot{margin-top:16px;color:var(--muted);font-size:12px;line-height:1.6}@media(max-width:650px){main{padding:14px}.stats{grid-template-columns:repeat(2,1fr)}.brand{font-size:17px}}
+</style>
+</head>
+<body><main>
+<header class="top"><div><div class="brand">CYT <span style="color:var(--cyan)">DNA-LAB</span></div><div class="sub">Market DNA Encoding · Jensen-Shannon Research Scanner</div></div><div class="live">● REAL MARKET DATA</div></header>
+<section class="controls">
+<label class="field">Timeframe<select id="interval"><option value="1d">1D</option><option value="4h">4H</option><option value="1h">1H</option></select></label>
+<label class="field">Candle limit<select id="limit"><option>120</option><option>180</option><option>300</option></select></label>
+<label class="field">Preview scan cap<select id="cap"><option>12</option><option>20</option><option>30</option></select></label>
+<button id="scan">RUN LIVE SCAN ↗</button>
+</section>
+<section class="stats">
+<div class="stat"><small>Universe Binance</small><strong id="universe">--</strong></div>
+<div class="stat"><small>Coin dianalisis</small><strong id="analyzed">--</strong></div>
+<div class="stat"><small>DNA siap</small><strong id="ready">--</strong></div>
+<div class="stat"><small>Gagal diambil</small><strong id="errors">--</strong></div>
+</section>
+<section class="panel"><div class="panel-head"><strong>Live DNA Screening</strong><span class="tag" id="source">BINANCE USD-M</span></div><div class="scroll"><table><thead><tr><th>Symbol</th><th>Last Close</th><th>24h Return</th><th>Taker Buy</th><th>Price DNA</th><th>Volume DNA</th><th>Pressure DNA</th><th>Status</th></tr></thead><tbody id="rows"><tr><td colspan="8" class="muted">Tekan RUN LIVE SCAN untuk mengambil data pasar asli.</td></tr></tbody></table></div></section>
+<div class="status" id="status">Menunggu pemindaian.</div>
+<div class="foot">Data candle yang digunakan hanya candle tertutup. A=00, C=01, G=10, T=11. Label DNA adalah representasi fitur, bukan sinyal trading atau probabilitas prediksi. Preview dibatasi maksimal 30 simbol per request untuk menguji kompatibilitas serverless Vercel.</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+function pct(v){return v==null?"—":(v*100).toFixed(2)+"%"}
+async function scan(){
+ const b=$("scan");b.disabled=true;$("status").textContent="Menghubungi Binance Futures dan menghitung DNA…";
+ $("rows").innerHTML='<tr><td colspan="8" class="muted">Mengambil data aktual…</td></tr>';
+ try{
+  const q=new URLSearchParams({interval:$("interval").value,limit:$("limit").value,cap:$("cap").value});
+  const res=await fetch("/api/scan?"+q);const data=await res.json();if(!res.ok)throw new Error(data.error||"API error");
+  $("universe").textContent=data.requested_universe;$("analyzed").textContent=data.analyzed;
+  $("ready").textContent=data.results.filter(x=>x.data_status==="ready").length;$("errors").textContent=Object.keys(data.errors||{}).length;
+  $("rows").innerHTML=data.results.map(x=>'<tr><td><b>'+x.symbol+'</b></td><td class="mono">'+Number(x.close).toPrecision(7)+'</td><td class="mono" style="color:'+(x.return>=0?'var(--green)':'var(--red)')+'">'+pct(x.return)+'</td><td class="mono">'+pct(x.taker_buy_share)+'</td><td class="mono">'+(x.price_dna_latest||"—")+'</td><td class="mono">'+(x.volume_dna_latest||"—")+'</td><td class="mono">'+(x.pressure_dna_latest||"—")+'</td><td><span class="tag">'+x.data_status.toUpperCase()+'</span></td></tr>').join("")||'<tr><td colspan="8">Tidak ada hasil.</td></tr>';
+  $("status").textContent="Selesai. "+data.analyzed+" dari "+data.scanned+" simbol berhasil dianalisis. "+(data.note||"");
+ }catch(e){$("status").textContent="Gagal: "+e.message;$("rows").innerHTML='<tr><td colspan="8" style="color:var(--red)">'+e.message+'</td></tr>'}
+ finally{b.disabled=false}
+}
+$("scan").addEventListener("click",scan);
+</script></body></html>
