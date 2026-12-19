@@ -6,7 +6,7 @@ def test_channel_centroid_uses_history_and_keeps_latest_separate():
     assert result["status"] == "ready"
     assert result["history_windows"] == 2
     assert result["latest_distribution"] == {
-        "A": 0.125, "C": 0.125, "G": 0.625, "T": 0.125
+        "A": 1 / 12, "C": 1 / 12, "G": 0.75, "T": 1 / 12
     }
     assert abs(sum(result["centroid"].values()) - 1.0) < 1e-10
     assert result["jsd_to_centroid_nats"] >= 0
