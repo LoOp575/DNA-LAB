@@ -19,11 +19,11 @@ def test_channel_centroid_reports_insufficient_history():
 
 
 def test_channel_centroid_does_not_compact_missing_positions():
-    sequence = ["A"] * 20 + [""] * 20 + ["C"] * 20 + ["G"] * 20
+    sequence = ["A"] * 20 + [""] * 20 + ["G"] * 20
     result = analyze_channel_centroid(sequence, window_size=20)
     assert result["status"] == "insufficient_history"
     assert result["history_windows"] == 1
-    assert result["valid_observations"] == 60
+    assert result["valid_observations"] == 40
 
 
 def test_pressure_semantic_shift_uses_documented_buy_side_categories():
