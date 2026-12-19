@@ -128,7 +128,7 @@ A chronological research runner fetches **real closed BTCUSDT USD-M Futures cand
 cyt-dna-btc-backtest --interval 1h --limit 1500 --horizons 1 3 6 12
 ~~~
 
-The runner writes a feature/label CSV and a JSON report under `datasets/backtests/`. It uses a chronological 70/30 split and reports holdout Spearman correlation, p-value, feature-sign agreement, mean/median forward return, and a simple training-majority direction baseline. It does **not** fit a trading model, optimize thresholds, or output BUY/SHORT probabilities. Forward horizons overlap, so adjacent labels are dependent; p-values must be treated cautiously. Results must be checked across intervals and out-of-time periods before any predictive claim.
+The runner writes a feature/label CSV and a JSON report under `datasets/backtests/`. **Network note:** the hosted GitHub runner returned HTTP 451 from Binance USD-M Futures, which is a region/access restriction rather than a Python test failure. No alternate proxy or synthetic fallback is used. Run the command from a network/location where the official Binance public Futures API is available; otherwise provide a genuine exported BTCUSDT Futures kline CSV for offline research. It uses a chronological 70/30 split and reports holdout Spearman correlation, p-value, feature-sign agreement, mean/median forward return, and a simple training-majority direction baseline. It does **not** fit a trading model, optimize thresholds, or output BUY/SHORT probabilities. Forward horizons overlap, so adjacent labels are dependent; p-values must be treated cautiously. Results must be checked across intervals and out-of-time periods before any predictive claim.
 
 ## Configure CoinGlass
 
