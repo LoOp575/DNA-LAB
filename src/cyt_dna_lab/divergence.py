@@ -95,7 +95,6 @@ def jensen_shannon_centroid(
 
     # Natural coordinates omit the final probability, which is the reference class.
     centroid = _strictly_positive(np.average(matrix, axis=0, weights=weight_vec))
-    dimension = matrix.shape[1]
     converged = False
 
     for iteration in range(1, max_iterations + 1):
