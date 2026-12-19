@@ -12,8 +12,8 @@ main{max-width:1200px;margin:auto;padding:24px}.top{display:flex;justify-content
 <body><main>
 <header class="top"><div><div class="brand">CYT <span style="color:var(--cyan)">DNA-LAB</span></div><div class="sub">Market DNA Encoding · Jensen-Shannon Research Scanner</div></div><div class="live">● REAL MARKET DATA</div></header>
 <section class="controls">
-<label class="field">Timeframe<select id="interval"><option value="1d">1D</option><option value="4h">4H</option><option value="1h">1H</option></select></label>
-<label class="field">Candle limit<select id="limit"><option>120</option><option>180</option><option>300</option></select></label>
+<label class="field">Timeframe<select id="interval"><option value="5m">5M</option><option value="15m">15M</option><option value="1h">1H</option><option value="4h">4H</option><option value="1d" selected>1D</option></select></label>
+<label class="field">Candle limit<select id="limit"><option>120</option><option>180</option><option selected>300</option><option>500</option></select></label>
 <label class="field">Preview scan cap<select id="cap"><option>12</option><option>20</option><option>30</option></select></label>
 <button id="scan">RUN LIVE SCAN ↗</button>
 </section>
@@ -23,25 +23,26 @@ main{max-width:1200px;margin:auto;padding:24px}.top{display:flex;justify-content
 <div class="stat"><small>DNA siap</small><strong id="ready">--</strong></div>
 <div class="stat"><small>Gagal diambil</small><strong id="errors">--</strong></div>
 </section>
-<section class="panel"><div class="panel-head"><strong>Live DNA Screening</strong><span class="tag" id="source">BINANCE USD-M</span></div><div class="scroll"><table><thead><tr><th>Symbol</th><th>Last Close</th><th>24h Return</th><th>Taker Buy</th><th>Price DNA</th><th>Volume DNA</th><th>Pressure DNA</th><th>Status</th></tr></thead><tbody id="rows"><tr><td colspan="8" class="muted">Tekan RUN LIVE SCAN untuk mengambil data pasar asli.</td></tr></tbody></table></div></section>
+<section class="panel"><div class="panel-head"><strong>Live DNA Screening</strong><span class="tag" id="source">BINANCE USD-M</span></div><div class="scroll"><table><thead><tr><th>Symbol</th><th>Last Close</th><th>24h Return</th><th>Taker Buy</th><th>Price DNA</th><th>Volume DNA</th><th>Pressure DNA</th><th>Price JSC / JSD</th><th>Volume JSC / JSD</th><th>Pressure JSC / JSD</th><th>Status</th></tr></thead><tbody id="rows"><tr><td colspan="11" class="muted">Tekan RUN LIVE SCAN untuk mengambil data pasar asli.</td></tr></tbody></table></div></section>
 <div class="legend" aria-label="Legenda warna DNA"><span class="legend-item"><b class="dna dna-A">A</b> Merah · kategori negatif A</span><span class="legend-item"><b class="dna dna-C">C</b> Kuning · kategori negatif C</span><span class="legend-item"><b class="dna dna-G">G</b> Biru · kategori positif G</span><span class="legend-item"><b class="dna dna-T">T</b> Hijau · kategori positif T</span></div><div class="status" id="status">Menunggu pemindaian.</div>
-<div class="foot">Data candle yang digunakan hanya candle tertutup. A=00, C=01, G=10, T=11. Label DNA adalah representasi fitur, bukan sinyal trading atau probabilitas prediksi. Preview dibatasi maksimal 30 simbol per request untuk menguji kompatibilitas serverless Vercel.</div>
+<div class="foot">Data candle yang digunakan hanya candle tertutup. A=00, C=01, G=10, T=11. JSC dihitung terpisah per koin dan channel dari distribusi unigram A/C/G/T pada jendela historis yang sama panjang. Jendela terbaru dikeluarkan dari pembentukan centroid lalu dibandingkan dengan pusat memakai JSD. JSD bukan probabilitas arah harga. Preview dibatasi maksimal 30 simbol per request untuk menguji kompatibilitas serverless Vercel. JSC membutuhkan minimal tiga jendela DNA per channel: dua historis dan satu terbaru.</div>
 </main>
 <script>
 const $=id=>document.getElementById(id);
 function pct(v){return v==null?"—":(v*100).toFixed(2)+"%"}
+function jscSummary(x){if(!x||x.status!=="ready")return '<span class="muted">'+(x?.status||"—")+'</span>';const c=x.centroid||{};const center=["A","C","G","T"].map(k=>k+":"+(Number(c[k]||0)*100).toFixed(0)).join(" ");const jsd=x.jsd_to_centroid_nats==null?"—":Number(x.jsd_to_centroid_nats).toFixed(4);return '<span class="mono" title="Centroid A/C/G/T dalam persen">'+center+'</span><br><small class="muted mono">JSD '+jsd+' nats · '+x.history_windows+' hist</small>'}
 function dnaTag(value,kind){const code=String(value||"").trim().toUpperCase();if(!["A","C","G","T"].includes(code))return "—";const meanings={price:{A:"Turun kuat",C:"Turun lemah",G:"Naik lemah",T:"Naik kuat"},volume:{A:"Turun · volume rendah",C:"Turun · volume tinggi",G:"Naik · volume rendah",T:"Naik · volume tinggi"},pressure:{A:"Jual dominan",C:"Jual lebih besar",G:"Beli lebih besar",T:"Beli dominan"}};return '<span class="dna dna-'+code+'" title="'+meanings[kind][code]+'" aria-label="'+code+': '+meanings[kind][code]+'">'+code+'</span>'}
 async function scan(){
  const b=$("scan");b.disabled=true;$("status").textContent="Menghubungi Binance Futures dan menghitung DNA…";
- $("rows").innerHTML='<tr><td colspan="8" class="muted">Mengambil data aktual…</td></tr>';
+ $("rows").innerHTML='<tr><td colspan="11" class="muted">Mengambil data aktual…</td></tr>';
  try{
   const q=new URLSearchParams({interval:$("interval").value,limit:$("limit").value,cap:$("cap").value});
   const res=await fetch("/api/scan?"+q);const data=await res.json();if(!res.ok)throw new Error(data.error||"API error");
   $("universe").textContent=data.requested_universe;$("analyzed").textContent=data.analyzed;
   $("ready").textContent=data.results.filter(x=>x.data_status==="ready").length;$("errors").textContent=Object.keys(data.errors||{}).length;
-  $("rows").innerHTML=data.results.map(x=>'<tr><td><b>'+x.symbol+'</b></td><td class="mono">'+Number(x.close).toPrecision(7)+'</td><td class="mono" style="color:'+(x.return>=0?'var(--green)':'var(--red)')+'">'+pct(x.return)+'</td><td class="mono">'+pct(x.taker_buy_share)+'</td><td class="mono">'+dnaTag(x.price_dna_latest,"price")+'</td><td class="mono">'+dnaTag(x.volume_dna_latest,"volume")+'</td><td class="mono">'+dnaTag(x.pressure_dna_latest,"pressure")+'</td><td><span class="tag">'+x.data_status.toUpperCase()+'</span></td></tr>').join("")||'<tr><td colspan="8">Tidak ada hasil.</td></tr>';
+  $("rows").innerHTML=data.results.map(x=>'<tr><td><b>'+x.symbol+'</b></td><td class="mono">'+Number(x.close).toPrecision(7)+'</td><td class="mono" style="color:'+(x.return>=0?'var(--green)':'var(--red)')+'">'+pct(x.return)+'</td><td class="mono">'+pct(x.taker_buy_share)+'</td><td class="mono">'+dnaTag(x.price_dna_latest,"price")+'</td><td class="mono">'+dnaTag(x.volume_dna_latest,"volume")+'</td><td class="mono">'+dnaTag(x.pressure_dna_latest,"pressure")+'</td><td><span class="tag">'+x.data_status.toUpperCase()+'</span></td></tr>').join("")||'<tr><td colspan="11">Tidak ada hasil.</td></tr>';
   $("status").textContent="Selesai. "+data.analyzed+" dari "+data.scanned+" simbol berhasil dianalisis. "+(data.note||"");
- }catch(e){$("status").textContent="Gagal: "+e.message;$("rows").innerHTML='<tr><td colspan="8" style="color:var(--red)">'+e.message+'</td></tr>'}
+ }catch(e){$("status").textContent="Gagal: "+e.message;$("rows").innerHTML='<tr><td colspan="11" style="color:var(--red)">'+e.message+'</td></tr>'}
  finally{b.disabled=false}
 }
 $("scan").addEventListener("click",scan);
