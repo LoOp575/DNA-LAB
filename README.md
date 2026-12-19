@@ -141,6 +141,21 @@ print(oi.tail())
 
 Supported metric names: open_interest, funding_rate, global_long_short, top_trader_account_ratio, top_trader_position_ratio, liquidation. Confirm each endpoint's required parameters and plan permissions in CoinGlass docs. Do not assume every metric is available to every subscription.
 
+## Reading the live JSC comparison
+
+- **Historical center (JSC):** the representative four-category distribution computed from valid historical windows only.
+- **Latest distribution:** the four-category composition in the newest complete window, excluded from centroid fitting.
+- **JSD (nats):** the distance-like divergence between those two distributions. It measures composition change, not direction or probability.
+- **Net-balance delta (pp):** change in (G+T) minus (A+C), compared with the historical center. Positive means the latest window contains a larger share of positive-coded categories; negative means a larger share of negative-coded categories.
+- **Pressure DNA:** A=strong sell, C=weak sell, G=weak buy, T=strong buy, based on taker-buy share. G+T is the buy-side category share, not the dollar amount of aggressive buying.
+- **Volume DNA:** C+T is the high-relative-volume category share; G+T is the up-candle category share. These are separate dimensions of the same four-category encoding.
+
+A positive net-balance delta is a descriptive composition shift, not a BUY signal. A negative delta is not automatically a SHORT signal. No JSD threshold or directional forecast is currently calibrated. Any predictive claim requires forward-return labels, chronological walk-forward evaluation, sample-size reporting, and comparison with simple baselines.
+
+### Missing-observation integrity
+
+JSC windows are anchored backwards from the latest window and preserve the original candle positions. A historical window containing a missing/invalid DNA symbol is skipped. An incomplete latest window is marked `incomplete_latest_window`; missing symbols are never removed and concatenated across a time gap. This prevents artificial adjacency and fabricated sequences.
+
 ## JSD and JSC research math
 
 For probability distributions P and Q, M=(P+Q)/2:
