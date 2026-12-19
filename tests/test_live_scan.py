@@ -50,3 +50,17 @@ def test_ngram_distribution_does_not_create_pairs_across_missing_candles():
     result = _ngram_distribution_with_gaps(["A", "C", "", "G", "T"], n=2)
     assert len(result) == 16
     assert len(set(result.values())) == 1
+
+
+def test_missing_close_is_not_forward_filled_into_a_fake_return():
+    import pandas as pd
+    from cyt_dna_lab.dna import encode_frame
+
+    frame = pd.DataFrame({
+        "close": [100.0, 101.0, float("nan"), 103.0, 104.0],
+        "volume": [10.0] * 5,
+        "taker_buy_base_volume": [6.0] * 5,
+    })
+    encoded = encode_frame(frame, volume_window=2, price_threshold_window=5)
+    assert pd.isna(encoded.loc[3, "return"])
+    assert encoded.loc[3, "price_dna"] == ""
