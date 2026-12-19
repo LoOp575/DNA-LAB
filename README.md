@@ -1,207 +1,187 @@
 # CYT DNA-LAB
 
-**Laboratorium riset untuk Market DNA Encoding, Jensen-Shannon Divergence (JSD), dan Jensen-Shannon Centroid (JSC).**
+**Real-market research laboratory for four-symbol Market DNA Encoding, Jensen-Shannon Divergence (JSD), and Jensen-Shannon Centroid (JSC).**
 
-CYT DNA-LAB adalah proyek eksperimen yang berdiri sendiri dari repository CYT utama. Tujuannya adalah menguji apakah urutan simbol empat-keadaan yang dibentuk dari perilaku harga, volume, dan tekanan transaksi dapat membantu mengenali pola pasar dan memperkirakan distribusi hasil pada horizon mendatang.
+CYT DNA-LAB is a separate research repository. Its scanner reads actual Binance USD-M Futures market data. CoinGlass API v4 is an optional derivatives-data source when the account's API plan permits the requested endpoint. The application does not generate synthetic candles, prices, volumes, or market observations.
 
-> **Status: Research / experimental.** Semua skor, klasifikasi, dan probabilitas harus dianggap sebagai hasil penelitian sampai divalidasi dengan pengujian out-of-sample. Proyek ini bukan sistem rekomendasi atau eksekusi trading.
+> **Research status:** data collection and deterministic encoding are implemented. Bullish/Sideways/Bearish prediction probabilities are not yet available. A nearest-centroid label must not be presented as a calibrated probability.
 
-## Tujuan
+## Data sources
 
-1. Mengumpulkan data historis dan terbaru dari Binance USD-M Futures.
-2. Melengkapi konteks derivatif dengan data CoinGlass API v4 jika tersedia.
-3. Mengubah fitur pasar menjadi tiga sequence DNA terpisah: Price, Volume, dan Pressure.
-4. Mengubah sequence menjadi distribusi unigram, bigram, trigram, dan transisi.
-5. Membentuk referensi historis Bullish, Sideways, dan Bearish.
-6. Mengukur kedekatan distribusi terbaru menggunakan JSD dan Jensen-Shannon Centroid.
-7. Menguji apakah informasi tersebut meningkatkan prediksi tiga hari dibanding baseline sederhana.
+### Binance USD-M Futures
 
-## Prinsip desain
+Public market-data endpoints are used for active USDT-margined perpetual contracts (exchangeInfo), OHLCV and taker-buy volume (klines), current mark/index price and funding snapshot (premiumIndex), current open interest (openInterest), and recent open-interest statistics (openInterestHist).
 
-### 1. Empat simbol / 2-bit
+A Binance API key is optional for these public endpoints. No order placement, trading, withdrawal, or account-balance endpoint is used.
 
-Empat simbol A, C, G, T mewakili empat keadaan diskret. Pemetaan biner bersifat tetap:
+Official docs: https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data
 
-| Simbol | 2-bit | Kode numerik |
+### CoinGlass API v4
+
+CoinGlass is an optional enrichment source for aggregated open-interest history, funding-rate history, global/top-trader long-short ratios, and liquidation history.
+
+Authentication uses the CG-API-KEY request header. Endpoint access, historical depth, interval granularity, and request limits depend on the subscribed API plan. The client preserves API response fields and does not invent missing observations.
+
+Base URL: https://open-api-v4.coinglass.com  
+Official docs: https://docs.coinglass.com/reference/getting-started-with-your-api  
+Endpoint catalogue: https://docs.coinglass.com/reference/endpoint-overview
+
+## Current pipeline
+
+~~~text
+Binance exchangeInfo
+        |
+        v
+All active USDT perpetual symbols
+        |
+        v
+Closed OHLCV candles (no current incomplete candle)
+        |
+        +-------------------------+
+        |                         |
+        v                         v
+Price DNA                  Volume DNA
+        |                         |
+        +------------+------------+
+                     |
+                     v
+               Pressure DNA
+                     |
+                     v
+     2-bit symbols A=00 C=01 G=10 T=11
+                     |
+                     v
+       Unigram / bigram / entropy metrics
+                     |
+                     v
+       Real-data CSV snapshot + error report
+
+CoinGlass API v4 ----> optional derivatives history
+                       (plan permitting)
+~~~
+
+## DNA definitions
+
+The binary mapping is fixed:
+
+| Symbol | Bits | Integer |
 |---|---|---:|
 | A | 00 | 0 |
 | C | 01 | 1 |
 | G | 10 | 2 |
 | T | 11 | 3 |
 
-Makna pasar untuk setiap kanal ditetapkan secara eksplisit:
+Initial channel definitions:
+- **Price DNA:** strong down, weak down, weak up, strong up, using a rolling absolute-return quantile. The threshold is lagged so the current candle cannot influence its own threshold.
+- **Volume DNA:** down/up direction crossed with below/above the prior rolling median volume.
+- **Pressure DNA:** taker-buy share buckets. A/C represent stronger/weaker sell-side share; G/T represent weaker/stronger buy-side share.
 
-- **Price DNA:** return negatif kuat, return negatif lemah, return positif lemah, return positif kuat.
-- **Volume DNA:** aktivitas volume rendah/tinggi yang dikondisikan terhadap arah return.
-- **Pressure DNA:** tekanan agresor jual kuat/lemah dan beli lemah/kuat, berdasarkan taker-buy share bila data tersedia.
+These are explicit first-pass research encodings, not established market truths. Thresholds and mappings must be versioned and evaluated out-of-sample. Missing observations remain missing; they are not replaced with made-up values.
 
-Batas kuat/lemah tidak boleh dipilih dengan melihat masa depan. Implementasi awal memakai ambang kuantil yang dihitung hanya dari jendela training yang tersedia pada waktu tersebut. Aturan encoding dan ambang harus disimpan bersama hasil eksperimen agar dapat direproduksi.
+## Run the real-data scanner
 
-### 2. Distribusi pola
+Python 3.11+:
 
-Setiap sequence dapat direpresentasikan dengan:
-- Unigram: frekuensi A/C/G/T.
-- Bigram dan trigram: frekuensi pola berurutan.
-- Transition matrix: peluang simbol berikutnya bersyarat pada simbol saat ini.
-
-Distribusi memakai smoothing agar kategori yang belum muncul tidak menghasilkan masalah numerik. Panjang sequence dan jenis n-gram harus sama ketika dua distribusi dibandingkan.
-
-### 3. Jensen-Shannon Divergence
-
-Untuk distribusi P dan Q, M = (P + Q) / 2:
-
-```
-JSD(P,Q) = 0.5 * KL(P || M) + 0.5 * KL(Q || M)
-KL(P || Q) = sum_i P_i * log(P_i / Q_i)
-```
-
-Implementasi menggunakan log natural, sehingga JSD berada pada rentang 0 sampai ln(2). Nilai lebih kecil berarti distribusi lebih dekat. JSD bukan probabilitas prediksi.
-
-### 4. Jensen-Shannon Centroid
-
-Untuk sekumpulan distribusi referensi P_k, centroid dicari pada simplex probabilitas:
-
-```
-C* = argmin_C sum_k w_k * JSD(P_k, C)
-subject to C_i >= 0 and sum_i C_i = 1
-```
-
-Ini adalah centroid berbasis minimisasi JSD (bukan otomatis sama dengan centroid yang meminimalkan akar JSD). Optimisasi numerik, bobot, dan konvergensi harus dicatat.
-
-### 5. Kelas target
-
-Label penelitian awal menggunakan return forward tiga hari:
-- Bullish: forward return melampaui ambang positif yang ditetapkan di konfigurasi.
-- Bearish: forward return melewati ambang negatif.
-- Sideways: berada di antara kedua ambang.
-
-Ambang label harus ditentukan sebelum evaluasi dan diuji sensitivitasnya. Label memakai harga masa depan hanya untuk target training/evaluasi, tidak pernah sebagai fitur saat prediksi.
-
-## Arsitektur
-
-```text
-Binance USD-M Futures ─┐
-                       ├─> Collectors ─> Validation / Normalization
-CoinGlass API v4 ──────┘                         |
-                                                 v
-                                      Feature Extraction
-                                                 |
-                           ┌─────────────────────┼────────────────────┐
-                           v                     v                    v
-                       Price DNA             Volume DNA           Pressure DNA
-                           └─────────────────────┼────────────────────┘
-                                                 v
-                                    N-gram / Transition Distributions
-                                                 |
-                                                 v
-                                  Bull / Sideways / Bear References
-                                                 |
-                                                 v
-                                    JSD + JSC Comparison Engine
-                                                 |
-                                                 v
-                                  Calibrated Model + Walk-forward Test
-                                                 |
-                                                 v
-                                         Scanner / Research UI
-```
-
-## Sumber data
-
-### Binance
-
-Binance USD-M Futures dipakai sebagai sumber utama untuk exchangeInfo, klines OHLCV, dan data taker-buy volume yang tersedia pada candle. Banyak endpoint market-data bersifat publik dan tidak membutuhkan API key. API key tidak diperlukan untuk operasi trading karena proyek ini hanya membaca data.
-
-Dokumentasi: https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data
-
-### CoinGlass
-
-CoinGlass API v4 dipakai sebagai sumber tambahan untuk data derivatif lintas bursa seperti open interest, funding, long/short, dan liquidation history, sesuai endpoint dan hak akses paket akun.
-
-- Base URL: https://open-api-v4.coinglass.com
-- Header autentikasi: `CG-API-KEY`
-- Endpoint dan akses historis bergantung pada paket API.
-
-Dokumentasi: https://docs.coinglass.com/reference/getting-started-with-your-api
-
-**Jangan pernah commit API key atau secret.** Simpan kredensial di environment variables atau secret manager. Jangan pernah menaruhnya di frontend.
-
-## Struktur proyek
-
-```text
-.
-├── README.md
-├── pyproject.toml
-├── .env.example
-├── .gitignore
-├── src/
-│   └── cyt_dna_lab/
-│       ├── __init__.py
-│       ├── config.py
-│       ├── dna.py
-│       ├── divergence.py
-│       ├── labels.py
-│       ├── collectors/
-│       │   ├── __init__.py
-│       │   ├── binance.py
-│       │   └── coinglass.py
-│       └── scanner.py
-└── tests/
-    ├── test_dna.py
-    ├── test_divergence.py
-    └── test_labels.py
-```
-
-## Setup
-
-Python 3.11 atau lebih baru disarankan.
-
-```bash
+~~~bash
+git clone https://github.com/LoOp575/DNA-LAB.git
+cd DNA-LAB
 python -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
 cp .env.example .env
-```
+~~~
 
-Isi `.env` hanya pada mesin/server pribadi. Untuk pengambilan candle publik Binance, API key dapat dikosongkan. CoinGlass memerlukan API key dan paket yang mengizinkan endpoint yang dipakai.
+Scan all active Binance USDT perpetual pairs using the latest 120 **closed** daily candles:
 
-## Contoh penggunaan awal
+~~~bash
+cyt-dna-scan --interval 1d --limit 120 --verbose
+~~~
 
-```bash
-# Lihat pasangan USD-M Futures yang aktif
-cyt-dna symbols
+For four-hour data:
 
-# Ambil candle BTCUSDT 1d
-cyt-dna candles BTCUSDT --interval 1d --limit 100
+~~~bash
+cyt-dna-scan --interval 4h --limit 300 --verbose
+~~~
 
-# Bentuk sequence dan distribusi dari CSV OHLCV
-cyt-dna encode path/to/btcusdt.csv
-```
+For one symbol only:
 
-Perintah CLI dan cakupannya akan berkembang seiring tahap implementasi. Penggunaan endpoint berbayar CoinGlass tidak diasumsikan aktif sampai kredensial dan izin paket diverifikasi.
+~~~bash
+cyt-dna-scan --interval 1d --limit 180 --symbols BTCUSDT
+~~~
 
-## Rencana penelitian
+The scanner writes a timestamped CSV and JSON error report under datasets/live/. The CSV contains the latest closed candle, latest DNA symbols, encoded sequences, n-gram distributions, entropy, observation counts, and a data-readiness status. Symbols with failed requests are recorded in the error report. Generated datasets are git-ignored.
 
-- [x] Definisi ruang lingkup dan arsitektur awal.
-- [x] Collector Binance USD-M dan validasi respons.
-- [x] Adapter CoinGlass v4 dengan pemeriksaan business code.
-- [x] DNA encoding deterministik dan unit tests.
-- [x] JSD dan optimisasi JSC dengan constraint simplex.
-- [ ] Label forward 3 hari tanpa leakage.
-- [ ] Penyimpanan dataset mentah dan metadata eksperimen.
-- [ ] Walk-forward backtest, calibration, Brier Score, Log Loss.
-- [ ] Dashboard scanner bergaya CYT setelah hasil engine tervalidasi.
+## Configure CoinGlass
 
-## Aturan evaluasi
+Put the API key only in the server-side .env file:
 
-1. Pisahkan data berdasarkan waktu, bukan random split.
-2. Fit quantile, scaler, centroid, dan kalibrasi hanya pada data training.
-3. Sisihkan periode out-of-sample yang tidak disentuh saat pemilihan parameter.
-4. Bandingkan DNA/JSC dengan baseline return momentum dan distribusi frekuensi sederhana.
-5. Laporkan confusion matrix, balanced accuracy, Brier Score, Log Loss, calibration curve, coverage, serta jumlah sampel.
-6. Hindari klaim akurasi tinggi dari satu koin atau satu rezim pasar.
-7. Simpan versi konfigurasi, rentang data, timestamp pengambilan, dan sumber data.
+~~~dotenv
+COINGLASS_API_KEY=your_key_here
+COINGLASS_BASE_URL=https://open-api-v4.coinglass.com
+~~~
 
-## Disclaimer
+Example Python use:
 
-This is a research and hobby project, provided as-is under the MIT License. Use at your own risk. Model outputs are experimental, may be wrong, and are not financial advice. No trading or withdrawal functionality is included.
+~~~python
+from cyt_dna_lab.collectors.coinglass import CoinGlassClient
+
+client = CoinGlassClient()
+oi = client.history(metric="open_interest", symbol="BTC", interval="1d", limit=90)
+print(oi.tail())
+~~~
+
+Supported metric names: open_interest, funding_rate, global_long_short, top_trader_account_ratio, top_trader_position_ratio, liquidation. Confirm each endpoint's required parameters and plan permissions in CoinGlass docs. Do not assume every metric is available to every subscription.
+
+## JSD and JSC research math
+
+For probability distributions P and Q, M=(P+Q)/2:
+
+~~~text
+JSD(P,Q) = 0.5 KL(P||M) + 0.5 KL(Q||M)
+KL(P||Q) = sum_i P_i * ln(P_i / Q_i)
+~~~
+
+Natural logarithms are used, so JSD is in nats and bounded by ln(2). Lower JSD means distributions are closer; it is not a probability.
+
+The implemented Jensen-Shannon centroid minimizes weighted sum of JSD values on the probability simplex:
+
+~~~text
+C* = argmin_C sum_k w_k * JSD(P_k, C)
+subject to C_i >= 0 and sum_i C_i = 1
+~~~
+
+This objective is not the same as minimizing the sum of square-root JSD distances.
+
+## Research roadmap
+
+- [x] Repository scope, data-source documentation, and architecture.
+- [x] Binance USD-M collector and closed-candle handling.
+- [x] Full active USDT perpetual universe scan.
+- [x] Price, Volume, and Pressure DNA encoding.
+- [x] Lagged rolling threshold to reduce look-ahead leakage.
+- [x] CoinGlass v4 client for optional derivatives history.
+- [x] JSD and constrained JSC mathematical functions.
+- [x] Initial unit tests.
+- [ ] Execute pytest and fix all failures.
+- [ ] Run live API collection and inspect coverage / rate-limit behavior.
+- [ ] Persist normalized CoinGlass datasets and align timestamps.
+- [ ] Build historical class references using strictly past training windows.
+- [ ] Three-day forward-label research and walk-forward backtesting.
+- [ ] Calibrate probabilities and report Brier Score, Log Loss, and calibration.
+- [ ] Build the CYT-style scanner UI only after engine outputs are validated.
+
+## Evaluation rules
+
+1. Split by time, never random row split.
+2. Fit rolling thresholds, scalers, centroids, and probability calibration only on training history.
+3. Use forward returns only as labels, never as contemporaneous features.
+4. Compare against simple baselines.
+5. Report sample size, missingness, coverage, confusion matrix, balanced accuracy, Brier Score, Log Loss, and calibration.
+6. Store source, symbol, interval, timestamps, API response metadata, and configuration version.
+7. Never claim accuracy or predictive probabilities before out-of-sample validation.
+
+## Security and disclaimer
+
+Never commit .env, API keys, or secrets. Keep credentials on the backend/server. Binance public market-data access does not require a secret key. CoinGlass requires a valid API key and suitable subscription for protected endpoints.
+
+This is a research and hobby project, provided as-is under the MIT License. Use at your own risk. Outputs may be wrong and are not financial advice. No trading or withdrawal functionality is included.
