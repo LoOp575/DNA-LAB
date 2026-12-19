@@ -16,3 +16,31 @@ def test_channel_centroid_reports_insufficient_history():
     result = analyze_channel_centroid("AAAACCCC", window_size=4)
     assert result["status"] == "insufficient_history"
     assert result["centroid"] is None
+
+
+def test_channel_centroid_does_not_compact_missing_positions():
+    sequence = ["A"] * 20 + [""] * 20 + ["C"] * 20 + ["G"] * 20
+    result = analyze_channel_centroid(sequence, window_size=20)
+    assert result["status"] == "insufficient_history"
+    assert result["history_windows"] == 1
+    assert result["valid_observations"] == 60
+
+
+def test_pressure_semantic_shift_uses_documented_buy_side_categories():
+    result = analyze_channel_centroid(
+        ["A"] * 40 + ["T"] * 20,
+        window_size=20,
+        channel="pressure_dna",
+    )
+    assert result["status"] == "ready"
+    shift = result["semantic_shift"]
+    assert shift["label"] == "Porsi kategori taker-buy (G+T)"
+    assert shift["latest_positive_share"] > shift["center_positive_share"]
+    assert shift["net_balance_delta"] > 0
+
+
+def test_incomplete_latest_window_is_not_reported_as_ready():
+    sequence = ["A"] * 40 + ["G"] * 19 + [""]
+    result = analyze_channel_centroid(sequence, window_size=20)
+    assert result["status"] == "incomplete_latest_window"
+    assert result["centroid"] is None
