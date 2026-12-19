@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections import Counter
+from itertools import product
 import logging
 from collections.abc import Iterable
 from datetime import datetime, timezone
@@ -29,6 +31,37 @@ def _distribution_from_window(sequence: str) -> dict[str, float]:
     """Four-category A/C/G/T unigram distribution in a fixed category order."""
     raw = ngram_distribution(sequence, n=1)
     return {symbol: float(raw[symbol]) for symbol in ALPHABET}
+
+
+def _ngram_distribution_with_gaps(
+    sequence: Iterable[str], n: int, smoothing: float = 0.5
+) -> dict[str, float]:
+    """Count n-grams within valid contiguous runs; never bridge missing candles."""
+    if n < 1 or n > 5:
+        raise ValueError("n must be between 1 and 5")
+    if smoothing <= 0:
+        raise ValueError("smoothing must be positive")
+    categories = ["".join(chars) for chars in product(ALPHABET, repeat=n)]
+    counts: Counter[str] = Counter()
+    run: list[str] = []
+
+    def flush() -> None:
+        if len(run) >= n:
+            counts.update("".join(run[i:i + n]) for i in range(len(run) - n + 1))
+        run.clear()
+
+    for value in sequence:
+        symbol = str(value).upper()
+        if symbol in ALPHABET:
+            run.append(symbol)
+        else:
+            flush()
+    flush()
+    denominator = sum(counts.values()) + smoothing * len(categories)
+    return {
+        category: (counts.get(category, 0) + smoothing) / denominator
+        for category in categories
+    }
 
 
 def _semantic_shift(
@@ -203,8 +236,8 @@ def analyze_symbol(
     for channel in ("price_dna", "volume_dna", "pressure_dna"):
         raw_sequence = encoded[channel].tolist()
         seq = clean_sequence(raw_sequence)
-        dist = ngram_distribution(seq, n=ngram_n)
-        record[f"{channel}_sequence"] = seq
+        dist = _ngram_distribution_with_gaps(raw_sequence, n=ngram_n)
+        record[f"{channel}_sequence"] = "".join(symbol if symbol else "." for symbol in raw_sequence)
         record[f"{channel}_entropy"] = _entropy(dist)
         record[f"{channel}_distribution"] = dist
         record[f"{channel}_observations"] = len(raw_sequence)
