@@ -2,6 +2,7 @@ import pandas as pd
 import pytest
 
 from cyt_dna_lab.dna import (
+    encode_frame,
     encode_pressure,
     encode_signed,
     encode_volume,
@@ -32,5 +33,15 @@ def test_ngram_distribution_is_normalized_and_complete():
 
 def test_encode_frame_requires_expected_columns():
     with pytest.raises(ValueError):
-        from cyt_dna_lab.dna import encode_frame
         encode_frame(pd.DataFrame({"close": [1, 2]}))
+
+
+def test_encode_frame_threshold_is_lagged_and_warms_up():
+    frame = pd.DataFrame({
+        "close": [100 + i for i in range(30)],
+        "volume": [1000 + i for i in range(30)],
+        "taker_buy_base_volume": [510 + i for i in range(30)],
+    })
+    encoded = encode_frame(frame, volume_window=5, price_threshold_window=10)
+    assert encoded.loc[:10, "price_dna"].eq("").all()
+    assert encoded.loc[15:, "price_dna"].isin(["A", "C", "G", "T"]).all()
