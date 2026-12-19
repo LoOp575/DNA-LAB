@@ -25,6 +25,7 @@ jobs:
       - name: Run unit tests
         run: pytest -q
       - name: Run BTCUSDT real-data walk-forward research
+        if: github.event_name == 'workflow_dispatch'
         run: python -m cyt_dna_lab.btc_walkforward --interval 1h --limit 1500 --horizons 1 3 6 12
       - name: Upload BTC research outputs
         uses: actions/upload-artifact@v4
