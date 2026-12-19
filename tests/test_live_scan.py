@@ -1,4 +1,4 @@
-from cyt_dna_lab.live_scan import analyze_channel_centroid
+from cyt_dna_lab.live_scan import analyze_channel_centroid, _ngram_distribution_with_gaps
 
 
 def test_channel_centroid_uses_history_and_keeps_latest_separate():
@@ -44,3 +44,9 @@ def test_incomplete_latest_window_is_not_reported_as_ready():
     result = analyze_channel_centroid(sequence, window_size=20)
     assert result["status"] == "incomplete_latest_window"
     assert result["centroid"] is None
+
+
+def test_ngram_distribution_does_not_create_pairs_across_missing_candles():
+    result = _ngram_distribution_with_gaps(["A", "C", "", "G", "T"], n=2)
+    assert len(result) == 16
+    assert len(set(result.values())) == 1
