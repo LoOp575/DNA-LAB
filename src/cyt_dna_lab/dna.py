@@ -1,12 +1,12 @@
 """Four-state market DNA encoders and n-gram distributions.
 
-Symbol mapping is fixed: A=00, C=01, G=10, T=11.
-Thresholds must be fitted on the training window only.
+Fixed two-bit mapping: A=00, C=01, G=10, T=11.
+All rolling thresholds used by encode_frame are lagged: a candle is encoded
+using observations available before that candle, avoiding look-ahead leakage.
 """
 
 from collections import Counter
 from itertools import product
-from math import prod
 from typing import Iterable
 
 import numpy as np
@@ -17,7 +17,6 @@ BINARY = {"A": "00", "C": "01", "G": "10", "T": "11"}
 
 
 def encode_signed(values: Iterable[float], strong_threshold: float) -> list[str]:
-    """Encode signed returns: strong down=A, weak down=C, weak up=G, strong up=T."""
     if strong_threshold <= 0:
         raise ValueError("strong_threshold must be positive")
     result: list[str] = []
@@ -39,11 +38,7 @@ def encode_signed(values: Iterable[float], strong_threshold: float) -> list[str]
 def encode_volume(
     returns: Iterable[float], volume: Iterable[float], baseline: Iterable[float]
 ) -> list[str]:
-    """Encode volume regime conditioned on direction.
-
-    A=low-volume down, C=high-volume down, G=low-volume up, T=high-volume up.
-    Zero return is treated as the non-negative direction.
-    """
+    """A=low-volume down, C=high-volume down, G=low-volume up, T=high-volume up."""
     output: list[str] = []
     for ret, vol, base in zip(returns, volume, baseline, strict=True):
         ret, vol, base = float(ret), float(vol), float(base)
@@ -66,9 +61,9 @@ def encode_pressure(
     weak_sell_max: float = 0.45,
     weak_buy_max: float = 0.55,
 ) -> list[str]:
-    """Encode taker-buy share: strong sell=A, weak sell=C, weak buy=G, strong buy=T."""
-    if not 0 <= weak_sell_max < weak_buy_max <= 1:
-        raise ValueError("Require 0 <= weak_sell_max < weak_buy_max <= 1")
+    """A=strong sell, C=weak sell, G=weak buy, T=strong buy by taker-buy share."""
+    if not 0 <= weak_sell_max < 0.5 < weak_buy_max <= 1:
+        raise ValueError("Require 0 <= weak_sell_max < 0.5 < weak_buy_max <= 1")
     output: list[str] = []
     for buy, total in zip(taker_buy_volume, total_volume, strict=True):
         buy, total = float(buy), float(total)
@@ -88,15 +83,12 @@ def encode_pressure(
 
 
 def clean_sequence(sequence: Iterable[str]) -> str:
-    """Join valid symbols, ignoring missing observations."""
-    symbols = [str(s).upper() for s in sequence if str(s).upper() in ALPHABET]
-    return "".join(symbols)
+    return "".join(str(s).upper() for s in sequence if str(s).upper() in ALPHABET)
 
 
 def ngram_distribution(
     sequence: str, n: int = 1, smoothing: float = 0.5
 ) -> dict[str, float]:
-    """Return a normalized probability distribution over all 4**n possible n-grams."""
     if n < 1 or n > 5:
         raise ValueError("n must be between 1 and 5")
     if smoothing <= 0:
@@ -109,7 +101,6 @@ def ngram_distribution(
 
 
 def distribution_vector(distribution: dict[str, float]) -> np.ndarray:
-    """Convert an ordered probability mapping to a validated NumPy vector."""
     values = np.asarray(list(distribution.values()), dtype=float)
     if values.ndim != 1 or values.size == 0:
         raise ValueError("distribution must contain at least one category")
@@ -121,32 +112,50 @@ def distribution_vector(distribution: dict[str, float]) -> np.ndarray:
     return values / total
 
 
-def encode_frame(frame: pd.DataFrame, volume_window: int = 20) -> pd.DataFrame:
-    """Create the three DNA channels from Binance-style OHLCV columns.
+def encode_frame(
+    frame: pd.DataFrame,
+    volume_window: int = 20,
+    price_threshold_window: int = 90,
+    price_quantile: float = 0.75,
+) -> pd.DataFrame:
+    """Encode Binance OHLCV rows with strictly lagged, rolling thresholds.
 
-    Expected columns: close, volume, taker_buy_base_volume.
-    The first return and incomplete rolling baselines remain missing.
+    Required columns: close, volume, taker_buy_base_volume.
+    The first observations without enough past data remain blank instead of
+    being assigned symbols from future/full-sample statistics.
     """
     required = {"close", "volume", "taker_buy_base_volume"}
     missing = required.difference(frame.columns)
     if missing:
         raise ValueError(f"Missing required columns: {sorted(missing)}")
-    if volume_window < 2:
-        raise ValueError("volume_window must be >= 2")
+    if volume_window < 2 or price_threshold_window < 5:
+        raise ValueError("Rolling windows are too short")
+    if not 0 < price_quantile < 1:
+        raise ValueError("price_quantile must be between 0 and 1")
 
     out = frame.copy()
     close = pd.to_numeric(out["close"], errors="coerce")
     volume = pd.to_numeric(out["volume"], errors="coerce")
     taker_buy = pd.to_numeric(out["taker_buy_base_volume"], errors="coerce")
     returns = close.pct_change()
-    valid_abs_returns = returns.dropna().abs()
-    threshold = float(valid_abs_returns.quantile(0.75)) if not valid_abs_returns.empty else 0.01
-    threshold = max(threshold, 1e-8)
+    abs_returns = returns.abs()
+    threshold = (
+        abs_returns.shift(1)
+        .rolling(price_threshold_window, min_periods=price_threshold_window)
+        .quantile(price_quantile)
+    )
+    price_symbols: list[str] = []
+    for ret, cut in zip(returns, threshold, strict=True):
+        if not np.isfinite(ret) or not np.isfinite(cut) or cut <= 0:
+            price_symbols.append("")
+        else:
+            price_symbols.extend(encode_signed([ret], float(cut)))
 
     baseline = volume.shift(1).rolling(volume_window, min_periods=volume_window).median()
     out["return"] = returns
-    out["price_dna"] = encode_signed(returns.fillna(np.nan), threshold)
+    out["price_dna"] = price_symbols
     out["volume_dna"] = encode_volume(returns, volume, baseline)
     out["pressure_dna"] = encode_pressure(taker_buy, volume)
     out["price_strong_threshold"] = threshold
+    out["volume_baseline"] = baseline
     return out
