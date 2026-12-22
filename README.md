@@ -120,6 +120,16 @@ cyt-dna-scan --interval 1d --limit 300 --symbols BTCUSDT
 
 The scanner writes a timestamped CSV and JSON error report under datasets/live/. Each symbol and timeframe is analyzed independently. For each of Price DNA, Volume DNA, and Pressure DNA, the engine builds four-category unigram distributions (A/C/G/T) from equal-length, non-overlapping historical windows. It excludes the newest window from centroid construction, computes one JSC with the CCCP iteration, then measures the newest window against that centroid using JSD. Each channel returns its centroid, latest distribution, JSD in nats, historical-window count, convergence flag, and iteration count. Each window contains 20 DNA symbols by default. A minimum of two historical windows plus one latest window is required; otherwise the channel reports insufficient_history. The existing bigram distributions remain descriptive metrics and are not silently mixed into the four-category JSC calculation. Symbols with failed requests are recorded in the error report. Generated datasets are git-ignored.
 
+## BTCUSDT JSC forward-return research
+
+A chronological research runner fetches **real closed BTCUSDT USD-M Futures candles** from Binance, inserts explicit missing-candle rows, calculates DNA/JSC features using only information available at each candle close, and labels subsequent returns at 1, 3, 6, and 12 candles. The default run uses 1h candles and up to 1,500 observations.
+
+~~~bash
+cyt-dna-btc-backtest --interval 1h --limit 1500 --horizons 1 3 6 12
+~~~
+
+The runner writes a feature/label CSV and a JSON report under `datasets/backtests/`. **Network note:** the hosted GitHub runner returned HTTP 451 from Binance USD-M Futures, which is a region/access restriction rather than a Python test failure. No alternate proxy or synthetic fallback is used. Run the command from a network/location where the official Binance public Futures API is available; otherwise provide a genuine exported BTCUSDT Futures kline CSV for offline research. It uses a chronological 70/30 split and reports holdout Spearman correlation, p-value, feature-sign agreement, mean/median forward return, and a simple training-majority direction baseline. It does **not** fit a trading model, optimize thresholds, or output BUY/SHORT probabilities. Forward horizons overlap, so adjacent labels are dependent; p-values must be treated cautiously. Results must be checked across intervals and out-of-time periods before any predictive claim.
+
 ## Configure CoinGlass
 
 Put the API key only in the server-side .env file:
@@ -140,6 +150,21 @@ print(oi.tail())
 ~~~
 
 Supported metric names: open_interest, funding_rate, global_long_short, top_trader_account_ratio, top_trader_position_ratio, liquidation. Confirm each endpoint's required parameters and plan permissions in CoinGlass docs. Do not assume every metric is available to every subscription.
+
+## Reading the live JSC comparison
+
+- **Historical center (JSC):** the representative four-category distribution computed from valid historical windows only.
+- **Latest distribution:** the four-category composition in the newest complete window, excluded from centroid fitting.
+- **JSD (nats):** the distance-like divergence between those two distributions. It measures composition change, not direction or probability.
+- **Net-balance delta (pp):** change in (G+T) minus (A+C), compared with the historical center. Positive means the latest window contains a larger share of positive-coded categories; negative means a larger share of negative-coded categories.
+- **Pressure DNA:** A=strong sell, C=weak sell, G=weak buy, T=strong buy, based on taker-buy share. G+T is the buy-side category share, not the dollar amount of aggressive buying.
+- **Volume DNA:** C+T is the high-relative-volume category share; G+T is the up-candle category share. These are separate dimensions of the same four-category encoding.
+
+A positive net-balance delta is a descriptive composition shift, not a BUY signal. A negative delta is not automatically a SHORT signal. No JSD threshold or directional forecast is currently calibrated. Any predictive claim requires forward-return labels, chronological walk-forward evaluation, sample-size reporting, and comparison with simple baselines.
+
+### Missing-observation integrity
+
+JSC windows are anchored backwards from the latest window and preserve the original candle positions. A historical window containing a missing/invalid DNA symbol is skipped. An incomplete latest window is marked `incomplete_latest_window`; missing symbols are never removed and concatenated across a time gap. This prevents artificial adjacency and fabricated sequences.
 
 ## JSD and JSC research math
 
@@ -177,7 +202,7 @@ For each symbol, interval, and DNA channel, the newest fixed-length window is ex
 - [ ] Run live API collection and inspect coverage / rate-limit behavior.
 - [ ] Persist normalized CoinGlass datasets and align timestamps.
 - [ ] Validate centroid stability and window-size sensitivity on real historical market data.
-- [ ] Three-day forward-label research and walk-forward backtesting.
+- [x] BTCUSDT forward-return research runner with chronological holdout (results still need to be run and reviewed).
 - [ ] Calibrate probabilities and report Brier Score, Log Loss, and calibration.
 - [ ] Build the CYT-style scanner UI only after engine outputs are validated.
 
